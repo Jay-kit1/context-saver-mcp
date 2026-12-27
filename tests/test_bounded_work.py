@@ -184,3 +184,35 @@ def test_original_failure_survives_cleanup_error(tmp_path, monkeypatch):
         with pytest.raises(OSError, match="extraction failed") as failure:
             archive_extract.extract_archive_texts(archive)
         assert str(failure.value.__cause__) == "cleanup failed"
+
+
+@pytest.mark.parametrize("width,overlap", [(0.5, 0), (4, 1.5), (True, 0), (3, False)])
+def test_bad_window_types_rejected_before_tokenization(monkeypatch, width, overlap):
+    monkeypatch.setattr(token_utils, "_get_encoding", lambda: pytest.fail("invalid window"))
+    with pytest.raises(TypeError):
+        token_utils.split_text_by_tokens("中", width, overlap)
+
+
+def test_tar_filter_unavailable_fails_closed(tmp_path, monkeypatch):
+    import tarfile
+    source = tmp_path / "test.tar"
+    with tarfile.open(source, "w"):
+        pass
+    monkeypatch.delattr(tarfile, "data_filter", raising=False)
+    with pytest.raises(RuntimeError, match="data_filter"):
+        archive_extract.safe_extract_archive(source, tmp_path / "out")
+
+
+def test_regular_tar_roundtrip(tmp_path):
+    import tarfile
+    source = tmp_path / "test.tar"
+    entry = tmp_path / "a.txt"
+    entry.write_text("hello")
+    with tarfile.open(source, "w") as archive:
+        archive.add(entry, arcname="a.txt")
+    if hasattr(tarfile, "data_filter"):
+        dest = archive_extract.safe_extract_archive(source, tmp_path / "out")
+        assert (dest / "a.txt").read_text() == "hello"
+    else:
+        with pytest.raises(RuntimeError, match="data_filter"):
+            archive_extract.safe_extract_archive(source, tmp_path / "out")

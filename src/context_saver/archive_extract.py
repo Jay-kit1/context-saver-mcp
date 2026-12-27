@@ -82,10 +82,9 @@ def safe_extract_archive(path: str | Path, target_dir: str | Path) -> Path:
             zf.extractall(target)
     elif suffix in {".tar", ".tar.gz", ".tgz"}:
         with tarfile.open(path) as tf:
-            try:
-                tf.extractall(target, filter="data")
-            except TypeError:
-                tf.extractall(target)
+            if not hasattr(tarfile, "data_filter"):
+                raise RuntimeError("TAR extraction requires Python with tarfile.data_filter")
+            tf.extractall(target, filter=tarfile.data_filter)
     elif suffix == ".7z":
         with py7zr.SevenZipFile(path) as archive:
             archive.extractall(target)

@@ -78,6 +78,8 @@ def _approximate_chunks(text: str, limit: int, overlap: int) -> list[str]:
 
 
 def split_text_by_tokens(text: str, max_tokens: int, overlap_tokens: int = 500) -> list[str]:
+    if any(isinstance(x, bool) or not isinstance(x, int) for x in (max_tokens, overlap_tokens)):
+        raise TypeError("max_tokens and overlap_tokens must be integers")
     if max_tokens <= 0 or overlap_tokens < 0:
         raise ValueError("max_tokens must be positive and overlap_tokens nonnegative")
     if not text:
