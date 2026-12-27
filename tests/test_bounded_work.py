@@ -216,3 +216,29 @@ def test_regular_tar_roundtrip(tmp_path):
     else:
         with pytest.raises(RuntimeError, match="data_filter"):
             archive_extract.safe_extract_archive(source, tmp_path / "out")
+
+
+def test_archived_docx_reaches_document_extractor(tmp_path):
+    from docx import Document
+    from io import BytesIO
+    import shutil
+
+    buf = BytesIO()
+    document = Document()
+    document.add_paragraph("document evidence")
+    document.save(buf)
+    archive = tmp_path / "docs.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("docs/record.DOCX", buf.getvalue())
+        z.writestr("other.dat", b"abc\0xyz")
+    result = archive_extract.extract_archive_texts(archive)
+    try:
+        assert result.read_files["docs/record.DOCX"] == "document evidence"
+        assert result.skipped["other.dat"] == "binary or media file"
+    finally:
+        shutil.rmtree(result.extracted_dir)
+
+
+def test_pdf_magic_does_not_prevent_specialized_reader(tmp_path):
+    (tmp_path / "paper.pdf").write_bytes(b"%PDF-1.7\n\0")
+    assert not build_archive_manifest(tmp_path).members[0].skipped

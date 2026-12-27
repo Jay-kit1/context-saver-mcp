@@ -4,7 +4,7 @@ from collections import Counter
 from pathlib import Path
 import stat
 
-from .file_types import is_probably_binary, should_skip_path
+from .file_types import DOCUMENT_EXTENSIONS, is_probably_binary, should_skip_path
 from .models import ArchiveManifest, ArchiveMember, RankedFile
 
 
@@ -15,7 +15,10 @@ def should_skip_archive_file(path: Path, size: int, extension: str) -> str:
 def _skip_reason(path: Path, extracted: Path, extension: str) -> str:
     if should_skip_path(path):
         return "ignored path"
-    if is_probably_binary(extracted) or extension.lower() in {".png", ".jpg", ".jpeg", ".gif", ".mp4", ".mp3", ".wav", ".exe"}:
+    # DOCX and PDF are binary containers with their own text extractors.
+    if extension.lower() in DOCUMENT_EXTENSIONS:
+        return ""
+    if is_probably_binary(extracted):
         return "binary or media file"
     return ""
 
