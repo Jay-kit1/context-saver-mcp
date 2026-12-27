@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections import deque
 import csv
+from itertools import islice
 import json
 import re
 from pathlib import Path
@@ -42,10 +44,10 @@ def _extract_docx(path: Path) -> str:
 
 def _extract_csv(path: Path) -> str:
     text = _read_text(path)
-    rows = list(csv.reader(text.splitlines()))
-    if not rows:
-        return ""
-    sample = rows[:21]
+    # Parse the tail too: a late csv.Error must still reach the caller.
+    rows = csv.reader(text.splitlines())
+    sample = list(islice(rows, 21))
+    deque(rows, maxlen=0)
     return "\n".join(",".join(row) for row in sample)
 
 
@@ -74,13 +76,17 @@ def _extract_log(path: Path) -> str:
             start = max(0, index - 3)
             end = min(len(lines), index + 6)
             interesting.append(f"[lines {start + 1}-{end}]\n" + "\n".join(lines[start:end]))
+            if len(interesting) == 80:
+                break
     if interesting:
-        return "\n\n".join(interesting[:80])
+        return "\n\n".join(interesting)
     return "\n".join(lines[:500])
 
 
 def _extract_code(path: Path) -> str:
     text = _read_text(path)
+    if len(text) <= 12000:
+        return text
     lines = text.splitlines()
     interesting = []
     patterns = (
@@ -93,8 +99,10 @@ def _extract_code(path: Path) -> str:
             start = max(0, index - 2)
             end = min(len(lines), index + 4)
             interesting.append(f"[lines {start + 1}-{end}]\n" + "\n".join(lines[start:end]))
-    if interesting and len(text) > 12000:
-        return "\n\n".join(interesting[:120])
+            if len(interesting) == 120:
+                break
+    if interesting:
+        return "\n\n".join(interesting)
     return text
 
 

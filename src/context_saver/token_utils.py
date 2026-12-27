@@ -49,31 +49,72 @@ def estimate_tokens(text: str) -> int:
     return count_tokens(text)
 
 
-def _slice_by_tokens(text: str, start: int, end: int) -> str:
-    encoding = _get_encoding()
-    if encoding is None:
-        approx_chars = max(1, (end - start) * 3)
-        approx_start = max(0, start * 3)
-        return text[approx_start : approx_start + approx_chars]
-    tokens = encoding.encode(text)
-    return encoding.decode(tokens[start:end])
+def _approximate_chunks(text: str, limit: int, overlap: int) -> list[str]:
+    # Match _fallback_count: one CJK character or four other characters
+    # per approximate token. Index characters, not an assumed fixed width.
+    chunks = []
+    start = 0
+    while start < len(text):
+        end = start
+        units = 0
+        while end < len(text):
+            cost = 4 if "\u4e00" <= text[end] <= "\u9fff" else 1
+            if units + cost > 4 * limit:
+                break
+            units += cost
+            end += 1
+        chunks.append(text[start:end])
+        if end == len(text):
+            break
+        start = end
+        remaining = 4 * overlap
+        while start and remaining:
+            cost = 4 if "\u4e00" <= text[start - 1] <= "\u9fff" else 1
+            if cost > remaining:
+                break
+            remaining -= cost
+            start -= 1
+    return chunks
 
 
 def split_text_by_tokens(text: str, max_tokens: int, overlap_tokens: int = 500) -> list[str]:
-    if max_tokens <= 0:
-        raise ValueError("max_tokens must be positive")
-    total = count_tokens(text)
-    if total <= max_tokens:
-        return [text] if text else []
-    chunks: list[str] = []
-    start = 0
+    if max_tokens <= 0 or overlap_tokens < 0:
+        raise ValueError("max_tokens must be positive and overlap_tokens nonnegative")
+    if not text:
+        return []
     overlap = min(overlap_tokens, max_tokens // 2)
-    while start < total:
-        end = min(total, start + max_tokens)
-        chunks.append(_slice_by_tokens(text, start, end))
-        if end == total:
+    encoding = _get_encoding()
+    if encoding is None:
+        return _approximate_chunks(text, max_tokens, overlap)
+    tokens = encoding.encode(text)
+    if len(tokens) <= max_tokens:
+        return [text]
+    chunks = []
+    start = previous_end = 0
+    while start < len(tokens):
+        end = min(len(tokens), start + max_tokens)
+        # A UTF-8 code point can straddle several tokens. Shrink a broken
+        # tail or trim overlap, never drop an unseen character.
+        while end > previous_end:
+            try:
+                piece = encoding.decode(tokens[start:end], errors="strict")
+                break
+            except UnicodeDecodeError as exc:
+                if exc.start == 0 and start < previous_end:
+                    start += 1
+                    end = min(len(tokens), start + max_tokens)
+                else:
+                    end -= 1
+        else:
+            if start < previous_end:
+                start = previous_end
+                continue
+            raise ValueError("max_tokens cannot fit one Unicode character")
+        chunks.append(piece)
+        if end == len(tokens):
             break
-        start = max(0, end - overlap)
+        previous_end = end
+        start = max(start + 1, end - overlap)
     return chunks
 
 

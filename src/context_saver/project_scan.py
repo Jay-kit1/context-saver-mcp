@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+import os
 from pathlib import Path
 
 from .file_types import should_skip_path
@@ -28,10 +29,17 @@ def scan_project(
         if len(files) >= max_files:
             return
         try:
-            children = sorted(directory.iterdir(), key=lambda item: (item.is_file(), item.name.lower()))
+            with os.scandir(directory) as entries:
+                children = sorted(entries, key=lambda e: (e.is_file(follow_symlinks=False), e.name.lower()))
         except OSError:
             return
-        for path in children:
+        for entry in children:
+            if len(files) >= max_files:
+                return
+            path = directory / entry.name
+            if entry.is_symlink():
+                ignored.append(f"{path.relative_to(root_path)} (symlink)")
+                continue
             rel = path.relative_to(root_path)
             if len(rel.parts) > max_depth:
                 ignored.append(str(rel))
@@ -39,10 +47,10 @@ def scan_project(
             if should_skip_path(rel):
                 ignored.append(str(rel))
                 continue
-            if path.is_dir():
+            if entry.is_dir(follow_symlinks=False):
                 walk_dir(path)
                 continue
-            if path.is_file():
+            if entry.is_file(follow_symlinks=False):
                 files.append(rel)
                 extensions[path.suffix.lower() or "[none]"] += 1
                 if len(files) >= max_files:
@@ -61,8 +69,9 @@ def scan_project(
         tree_lines.append("Small file summaries:")
         for rel in files[:30]:
             full = root_path / rel
-            if full.stat().st_size <= max_single_file_summary_size:
-                tree_lines.append(f"- {rel}: {full.stat().st_size} bytes")
+            size = full.stat().st_size
+            if size <= max_single_file_summary_size:
+                tree_lines.append(f"- {rel}: {size} bytes")
 
     return {
         "root": root_path,

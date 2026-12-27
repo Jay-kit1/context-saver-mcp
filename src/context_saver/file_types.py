@@ -43,7 +43,8 @@ def is_probably_binary(path: str | Path) -> bool:
         return True
     if p.exists() and p.is_file():
         try:
-            return b"\0" in p.read_bytes()[:4096]
+            with p.open("rb") as stream:
+                return b"\0" in stream.read(4096)
         except OSError:
             return True
     return False
