@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import tarfile
 import tempfile
 import zipfile
@@ -81,10 +82,9 @@ def safe_extract_archive(path: str | Path, target_dir: str | Path) -> Path:
             zf.extractall(target)
     elif suffix in {".tar", ".tar.gz", ".tgz"}:
         with tarfile.open(path) as tf:
-            try:
-                tf.extractall(target, filter="data")
-            except TypeError:
-                tf.extractall(target)
+            if not hasattr(tarfile, "data_filter"):
+                raise RuntimeError("TAR extraction requires Python with tarfile.data_filter")
+            tf.extractall(target, filter=tarfile.data_filter)
     elif suffix == ".7z":
         with py7zr.SevenZipFile(path) as archive:
             archive.extractall(target)
@@ -119,8 +119,19 @@ def extract_archive_texts(path: str | Path, options: ArchiveOptions | None = Non
             f"Archive total size is {total_size} bytes, above max_total_size={settings.archive_max_total_size_mb}MB."
         )
     temp_dir = Path(tempfile.mkdtemp(prefix="csp_archive_"))
-    safe_extract_archive(path, temp_dir)
-    from .archive_scan import build_archive_manifest, should_skip_archive_file
+    try:
+        safe_extract_archive(path, temp_dir)
+        return _read_extracted(temp_dir, max_files, max_single, max_text)
+    except BaseException as failure:
+        try:
+            shutil.rmtree(temp_dir)
+        except OSError as cleanup_error:
+            raise failure from cleanup_error
+        raise
+
+
+def _read_extracted(temp_dir: Path, max_files: int, max_single: int, max_text: int) -> ArchiveExtractionResult:
+    from .archive_scan import build_archive_manifest
 
     manifest = build_archive_manifest(temp_dir)
     read_files: dict[str, str] = {}
@@ -133,7 +144,7 @@ def extract_archive_texts(path: str | Path, options: ArchiveOptions | None = Non
             skipped[member.path] = "max_files limit reached"
             continue
         full_path = temp_dir / member.path
-        reason = should_skip_archive_file(Path(member.path), member.size, member.extension)
+        reason = member.reason if member.skipped else ""
         if member.size > max_single:
             reason = "file exceeds max single file size"
         if reason:

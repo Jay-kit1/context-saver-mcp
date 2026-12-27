@@ -2,15 +2,23 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
+import stat
 
-from .file_types import is_probably_binary, should_skip_path
+from .file_types import DOCUMENT_EXTENSIONS, is_probably_binary, should_skip_path
 from .models import ArchiveManifest, ArchiveMember, RankedFile
 
 
 def should_skip_archive_file(path: Path, size: int, extension: str) -> str:
+    return _skip_reason(path, path, extension)
+
+
+def _skip_reason(path: Path, extracted: Path, extension: str) -> str:
     if should_skip_path(path):
         return "ignored path"
-    if is_probably_binary(path) or extension.lower() in {".png", ".jpg", ".jpeg", ".gif", ".mp4", ".mp3", ".wav", ".exe"}:
+    # DOCX and PDF are binary containers with their own text extractors.
+    if extension.lower() in DOCUMENT_EXTENSIONS:
+        return ""
+    if is_probably_binary(extracted):
         return "binary or media file"
     return ""
 
@@ -23,15 +31,23 @@ def build_archive_manifest(extracted_dir: str | Path) -> ArchiveManifest:
     total_size = 0
     for path in root.rglob("*"):
         rel = path.relative_to(root)
-        size = path.stat().st_size if path.is_file() else 0
+        info = path.lstat()
+        regular = stat.S_ISREG(info.st_mode)
+        directory = stat.S_ISDIR(info.st_mode)
+        size = info.st_size if regular else 0
         total_size += size
         if rel.parts:
             dirs[rel.parts[0]] += 1
         ext = path.suffix.lower() or "[none]"
-        if path.is_file():
+        reason = ""
+        if regular:
             types[ext] += 1
-        reason = should_skip_archive_file(rel, size, ext) if path.is_file() else ""
-        members.append(ArchiveMember(path=str(rel), size=size, is_dir=path.is_dir(), extension=ext, skipped=bool(reason), reason=reason))
+            # Filter by relative member name, sniff only the extracted file.
+            reason = _skip_reason(rel, path, ext)
+        elif not directory:
+            reason = "link or special file"
+        members.append(ArchiveMember(path=str(rel), size=size, is_dir=directory,
+                                     extension=ext, skipped=bool(reason), reason=reason))
     files = [m for m in members if not m.is_dir]
     return ArchiveManifest(
         total_files=len(files),

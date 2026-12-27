@@ -163,6 +163,8 @@ The Codex constraints always include `Do not use web search.`
 
 ## Archive Safety
 
+TAR extraction needs a Python runtime with the standard library's `tarfile.data_filter`. Check with `python -c "import tarfile; print(hasattr(tarfile, 'data_filter'))"`. If the result is `False`, install a patched Python build before extracting TAR files. The reader refuses to retry an extraction without the filter.
+
 Archives are extracted into temporary directories and cleaned after use. The archive reader checks for path traversal, file-count limits, total-size limits, single-file limits and unsupported binary/media files. It skips `.git`, `node_modules`, `dist`, `build`, `coverage`, `.next`, `.nuxt`, `target`, virtualenv folders, caches, logs and generated outputs by default.
 
 RAR support depends on the local environment. If RAR extraction is unavailable, Context Saver MCP reports that clearly instead of failing silently.
