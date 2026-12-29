@@ -36,13 +36,18 @@ def _fallback_count(text: str) -> int:
     return max(1, cjk + math.ceil(non_cjk / 4))
 
 
+def _encode_text(encoding: Any, text: str) -> list[int]:
+    # Model markers in a source file are literal data, not tokenizer controls.
+    return getattr(encoding, "encode_ordinary", encoding.encode)(text)
+
+
 def count_tokens(text: str) -> int:
     if not text:
         return 0
     encoding = _get_encoding()
     if encoding is None:
         return _fallback_count(text)
-    return len(encoding.encode(text))
+    return len(_encode_text(encoding, text))
 
 
 def estimate_tokens(text: str) -> int:
@@ -88,7 +93,7 @@ def split_text_by_tokens(text: str, max_tokens: int, overlap_tokens: int = 500) 
     encoding = _get_encoding()
     if encoding is None:
         return _approximate_chunks(text, max_tokens, overlap)
-    tokens = encoding.encode(text)
+    tokens = _encode_text(encoding, text)
     if len(tokens) <= max_tokens:
         return [text]
     chunks = []

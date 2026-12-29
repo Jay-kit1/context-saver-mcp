@@ -35,3 +35,10 @@ def test_reserve_output_tokens():
 def test_long_text_chunks():
     chunks = split_text_by_tokens("x" * 10000, max_tokens=200)
     assert len(chunks) > 1
+
+
+def test_tokenizer_markers_in_source_are_literal_data():
+    from context_saver.token_utils import count_tokens, split_text_by_tokens
+    source = 'print("<|endoftext|>")\n# <|fim_middle|>\n'
+    assert count_tokens(source) > 0
+    assert "".join(split_text_by_tokens(source, 12, 0)) == source
